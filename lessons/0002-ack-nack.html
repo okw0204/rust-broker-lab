@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>受信と処理完了を分ける | レッスン 2</title>
+  <link rel="stylesheet" href="../assets/learning.css">
+</head>
+<body>
+<main>
+  <nav aria-label="教材内の移動"><a href="../README.md">リポジトリの案内</a><a href="0001-message-ownership.html">レッスン 1</a></nav>
+  <header>
+    <p class="eyebrow">レッスン 2</p>
+    <h1>受信した本文はいつ処理済みになる？</h1>
+    <p class="goal">受信と処理完了を分けよう。処理に成功したら ACK で完了し、失敗したら NACK で再び受信できるようにする。</p>
+  </header>
+  <nav aria-label="このレッスンの流れ"><a href="#flow">状態の変化</a><a href="#exercise">実装する</a><a href="#tests">テストする</a></nav>
+  <section aria-labelledby="flow">
+    <h2 id="flow">1. 受信したあとの状態</h2>
+    <p>いまの <a href="../src/lib.rs"><code>receive</code></a> は本文を取り出し、その所有権を呼び出し元へ渡す。受信後に処理が失敗しても、ブローカーにはその本文を戻すための記録がない。</p>
+    <figure class="diagram">
+      <div class="delivery-diagram" role="img" aria-label="受信で待機中から処理中に移る。ACK で完了し、NACK で待機キューの末尾に戻る。">
+      <svg viewBox="0 0 360 224" width="360" height="224" aria-hidden="true">
+        <defs>
+          <marker id="delivery-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M0 0L8 4L0 8Z" fill="var(--accent)"/>
+          </marker>
+        </defs>
+        <g stroke="var(--accent)" stroke-width="1.5" fill="var(--wash)">
+          <rect x="12" y="12" width="136" height="40" rx="5"/>
+          <rect x="12" y="96" width="136" height="40" rx="5"/>
+          <rect x="12" y="180" width="136" height="40" rx="5"/>
+        </g>
+        <g fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#delivery-arrow)">
+          <path d="M80 52V94"/>
+          <path d="M80 136V178"/>
+          <path d="M148 116H174V32H150"/>
+        </g>
+      </svg>
+      <span class="diagram-state" style="--x:22.22%;--y:14.29%">待機中</span>
+      <span class="diagram-state" style="--x:22.22%;--y:51.79%">処理中</span>
+      <span class="diagram-state" style="--x:22.22%;--y:89.29%">完了</span>
+      <span style="--x:26.11%;--y:33.48%"><code>receive</code></span>
+      <span style="--x:26.11%;--y:70.98%">ACK</span>
+      <span style="--x:52.22%;--y:36%">NACK<br>待機キューの末尾へ</span>
+      </div>
+      <figcaption>「処理中」は、ブローカーが受信済みで ACK・NACK のどちらも受け取っていないことを表す。</figcaption>
+    </figure>
+    <p>待機キューに A、B の順に入っているとき、A を受信して NACK すると並びは B、A になる。A が次に受信されたときは別の配送として扱う。最初の受信で受け取った ID では、再配送された A を ACK できない。</p>
+  </section>
+  <section aria-labelledby="exercise">
+    <h2 id="exercise">2. ACK・NACK を実装する</h2>
+    <p><a href="../src/lib.rs"><code>src/lib.rs</code></a> を変更する。受信 1 回ごとにブローカー内で再利用しない配送 ID を発行し、呼び出し元に本文と一緒に返す。ID は本文を識別するものではなく、どの受信を完了または取り消すかを指定するためのもの。</p>
+    <table>
+      <thead><tr><th scope="col">操作</th><th scope="col">この演習での動作</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>receive()</code></th><td>待機キューの先頭を処理中に移し、配送 ID と本文を返す。待機キューが空なら <code>None</code> を返す。</td></tr>
+        <tr><th scope="row"><code>ack(id)</code></th><td>ID に対応する処理中の本文を取り除き、処理を完了する。</td></tr>
+        <tr><th scope="row"><code>nack(id)</code></th><td>ID に対応する処理中の本文を取り除き、待機キューの末尾に戻す。</td></tr>
+      </tbody>
+    </table>
+    <p><code>ack</code> と <code>nack</code> は成功と失敗を <code>Result</code> で返す。指定した ID が処理中にない場合はエラーを返し、待機キューも処理中の本文も変えない。発行していない ID や、すでに ACK・NACK した ID がこれに当たる。</p>
+    <p><code>publish</code> と <code>peek</code> の型や動作は変えない。<code>peek</code> が読むのは待機キューの先頭だけ。処理中の本文があっても、待機キューが空なら <code>None</code> を返す。</p>
+    <p>実装に入る前に、複数の本文が処理中のときに指定された 1 件をどう取り出すか考えよう。受信側で本文を読めて、NACK 時にはブローカーがキューへ戻せるように、本文を誰が保持するかも決める。戻り値の具体的な型やコレクションは自分で選んでよい。</p>
+    <p class="caption">対象は同期・メモリ内の単一キュー。タイムアウトによる再配送、永続化、複数キューは追加しない。</p>
+  </section>
+  <section aria-labelledby="tests">
+    <h2 id="tests">3. 公開操作で確かめる</h2>
+    <p><a href="../tests/broker.rs"><code>tests/broker.rs</code></a> の既存テストを新しい受信結果の型に合わせる。投入順や、<code>peek</code> で本文が消えないことの確認は残し、次の場面を追加する。</p>
+    <ol>
+      <li>本文を 1 件受信すると、ACK 前でも <code>peek</code> と <code>receive</code> は <code>None</code> を返す。その配送 ID で ACK でき、ACK 後の待機キューも空のまま。</li>
+      <li>A、B の順に投入して A を受信し、NACK すると、B、A の順に受信できる。再配送された A の ID は最初の ID と異なる。</li>
+      <li>未発行の ID と、ACK・NACK 済みの ID に対する操作はエラーになる。待機中の順序は変わらず、処理中の別の配送は元の ID で ACK・NACK できる。</li>
+    </ol>
+    <p>既存のテストと追加したテストがすべて通れば演習は完了。</p>
+    <pre><code>cargo test --offline --test broker</code></pre>
+  </section>
+</main>
+</body>
+</html>
