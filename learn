@@ -2,7 +2,7 @@
 set -eu
 
 repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-lesson="$repo_dir/lessons/0002-ack-nack.html"
+lesson="$repo_dir/lessons/0003-multiple-queues.html"
 windows_shell=$(command -v cmd.exe) || {
     printf '%s\n' 'この起動コマンドには Windows 連携が有効な WSL が必要です。' >&2
     exit 1

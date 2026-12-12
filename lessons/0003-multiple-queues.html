@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>宛先ごとにキューを分ける | レッスン 3</title>
+  <link rel="stylesheet" href="../assets/learning.css">
+</head>
+<body>
+<main>
+  <nav aria-label="教材内の移動"><a href="../README.md">リポジトリの案内</a><a href="0002-ack-nack.html">レッスン 2</a></nav>
+  <header>
+    <p class="eyebrow">レッスン 3</p>
+    <h1>宛先が違う本文をどう分ける？</h1>
+    <p class="goal">宛先キーごとに待機キューを分けよう。指定したキューだけを操作し、「空のキュー」と「存在しないキュー」を区別する。</p>
+  </header>
+  <nav aria-label="このレッスンの流れ"><a href="#routing">宛先と再配送</a><a href="#exercise">実装する</a><a href="#tests">テストする</a></nav>
+  <section aria-labelledby="routing">
+    <h2 id="routing">1. NACK した本文はどこに戻る？</h2>
+    <p><code>orders</code> と <code>mail</code> は別々の宛先。<code>orders</code> から A を受信し、その配送 ID を NACK すると、A は <code>orders</code> の末尾に戻る。<code>mail</code> の待機順は変わらない。</p>
+    <figure class="diagram">
+      <table>
+        <thead><tr><th scope="col">宛先</th><th scope="col">最初</th><th scope="col">受信後</th><th scope="col">NACK 後</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>orders</code></th><td>A → B</td><td>B</td><td>B → A</td></tr>
+          <tr><th scope="row"><code>mail</code></th><td>C</td><td>C</td><td>C</td></tr>
+        </tbody>
+      </table>
+      <figcaption>左にある本文から受信する。列は操作後の待機キューを表す。</figcaption>
+    </figure>
+    <p><code>nack</code> の呼び出し元は宛先を指定しない。元のキューに戻すには、ブローカーが受信時に本文だけでなく、どの宛先から受信したかも覚えておく必要がある。</p>
+  </section>
+  <section aria-labelledby="exercise">
+    <h2 id="exercise">2. 宛先キーで操作を分ける</h2>
+    <p><a href="../src/lib.rs"><code>src/lib.rs</code></a> を変更する。最初はキューを一つも持たず、<code>create_queue(key)</code> で空のキューを登録する。キーは文字列の完全一致で扱う。同じキーをもう一度登録したらエラーを返し、既存のキューはそのまま残す。</p>
+    <ul>
+      <li><code>publish(key, body)</code> は指定したキューの末尾に本文を入れる。未登録のキーはエラーにし、キューを自動で作らない。</li>
+      <li><code>peek(key)</code> は指定された待機キューの先頭を借用して返す。<code>receive(key)</code> は先頭を処理中に移し、配送 ID と本文を返す。どちらも、登録済みで空なら <code>Ok(None)</code>、未登録なら <code>Err</code> を返す。他の宛先に待機中の本文があっても結果は変わらない。</li>
+      <li>配送 ID は引き続きブローカー全体で、受信に成功するたびに新しく発行する。<code>ack(id)</code> と <code>nack(id)</code> は ID だけを受け取る。ACK は処理中の記録を消し、NACK は元のキューの末尾に戻す。処理中にない ID はエラーで、どのキューも変えない。</li>
+    </ul>
+    <p>エラーは <code>Result</code> で返す。宛先が未登録、登録が重複、配送 ID が処理中にない、の 3 つを呼び出し元が区別できるようにしよう。エラー型に何を持たせるか、待機キューと処理中の配送をどのコレクションで引くかは自分で決めてよい。</p>
+    <p class="caption">宛先の接頭辞による振り分け、同時配信、キューの削除は扱わない。</p>
+  </section>
+  <section aria-labelledby="tests">
+    <h2 id="tests">3. 公開操作で確かめる</h2>
+    <p><a href="../tests/broker.rs"><code>tests/broker.rs</code></a> の既存テストは、キューを一つ登録する形に直して残す。そのうえで、次の場面を追加しよう。</p>
+    <ol>
+      <li>宛先を二つ登録して別々の本文を投入する。それぞれの <code>peek</code> と <code>receive</code> は指定したキューだけを対象にし、各キュー内の投入順を守る。</li>
+      <li>表の例を再現する。A と C を別々の宛先から受信しても配送 ID は異なり、A だけを NACK すると <code>orders</code> は B、A の順になる。<code>mail</code> に A は入らず、C は元の配送 ID で ACK できる。</li>
+      <li>登録済みの空キューと未登録の宛先で、<code>peek</code> と <code>receive</code> の結果が異なる。未登録の宛先への投入と、本文が待機している宛先の重複登録は拒否され、既存の本文はそのまま受信できる。</li>
+    </ol>
+    <p>既存と追加のテストがすべて通れば演習は完了。</p>
+    <pre><code>cargo test --offline --test broker</code></pre>
+  </section>
+</main>
+</body>
+</html>
