@@ -23,4 +23,9 @@ impl Broker {
     pub fn receive(&mut self) -> Option<String> {
         self.messages.pop_front()
     }
+
+    /// 先頭の本文を取り出さずに読む。空なら `None` を返す。
+    pub fn peek(&self) -> Option<&String> {
+        self.messages.get(0)
+    }
 }
